@@ -1,5 +1,6 @@
 import { detectFileSignature } from '../file-signature'
 import { createBrowserImageCodecs } from '../image/codecs'
+import { computeEffectiveTargetBytes } from '../target-presets'
 import {
   CompressionError,
   type CompressionResult,
@@ -64,6 +65,7 @@ export async function compressPdf(
 
   const deps = customDeps ?? createDefaultPdfDeps(onProgress)
   const originalBytes = buffer.byteLength
+  const effectiveTarget = computeEffectiveTargetBytes(targetBytes)
 
   onProgress?.({
     stage: 'Loading PDF optimization engine',
@@ -85,7 +87,7 @@ export async function compressPdf(
     optimizePdfEmbeddedImages,
   } = await import('./pdf-image-optimizer')
 
-  if (bestBuffer.byteLength <= targetBytes) {
+  if (bestBuffer.byteLength <= effectiveTarget) {
     bestBuffer = await applyPdfOutputMetadata(
       bestBuffer,
       originalBytes,
@@ -93,14 +95,8 @@ export async function compressPdf(
       deps.qpdf,
     )
     onProgress?.({ stage: 'Complete', percent: 100 })
-    bestBuffer = await applyPdfOutputMetadata(
-    bestBuffer,
-    originalBytes,
-    targetBytes,
-    deps.qpdf,
-  )
 
-  const compressedBytes = bestBuffer.byteLength
+    const compressedBytes = bestBuffer.byteLength
     return {
       data: bestBuffer,
       mimeType: 'application/pdf',
@@ -166,7 +162,7 @@ export async function compressPdf(
             imagesOptimized = imgPass.imagesOptimized
             imagesSkipped = imgPass.imagesSkipped
           }
-          if (bestBuffer.byteLength <= targetBytes) {
+          if (bestBuffer.byteLength <= effectiveTarget) {
             break
           }
         } else {

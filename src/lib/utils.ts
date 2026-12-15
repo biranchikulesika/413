@@ -8,12 +8,12 @@ export function cn(...inputs: ClassValue[]): string {
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '0 B'
   if (bytes < 1024) return `${Math.round(bytes)} B`
-  const kb = bytes / 1024
+  const kb = Number((bytes / 1024).toFixed(2))
   if (kb < 1024) {
-    return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`
+    return `${kb} KB`
   }
-  const mb = kb / 1024
-  return `${mb.toFixed(mb < 10 ? 2 : 1)} MB`
+  const mb = Number((bytes / (1024 * 1024)).toFixed(2))
+  return `${mb} MB`
 }
 
 export function buildCompressedFilename(

@@ -49,7 +49,10 @@ describe('image compression engine (real WASM codecs)', () => {
 
     expect(result.format).toBe('jpeg')
     expect(detectFileSignature(result.data).format).toBe('jpeg')
-    expect(result.compressedBytes).toBeLessThanOrEqual(targetBytes)
+    expect(result.targetBytes).toBe(targetBytes)
+    expect(result.compressedBytes).toBeLessThanOrEqual(
+      Math.round(targetBytes * 0.9),
+    )
     expect(result.targetAchieved).toBe(true)
     expect(result.reductionPercent).toBeGreaterThan(50)
 

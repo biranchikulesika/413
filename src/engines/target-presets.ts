@@ -18,6 +18,15 @@ export function toBytes(value: number, unit: SizeUnit): number {
   return Math.round(value * multiplier)
 }
 
+/**
+ * Applies a silent 10% extra reduction to the target byte budget so outputs stay
+ * comfortably below the user's target across metadata and 1000/1024 unit views.
+ */
+export function computeEffectiveTargetBytes(userTargetBytes: number): number {
+  if (!Number.isFinite(userTargetBytes) || userTargetBytes <= 0) return 0
+  return Math.max(1, Math.round(userTargetBytes * 0.9))
+}
+
 export function fromBytes(bytes: number, unit: SizeUnit): number {
   const multiplier = unit === 'MB' ? BYTES_PER_MB : BYTES_PER_KB
   const raw = bytes / multiplier

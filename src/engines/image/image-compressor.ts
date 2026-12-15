@@ -1,5 +1,6 @@
 import { detectFileSignature } from '../file-signature'
 import { applyImageOutputMetadata } from '../metadata'
+import { computeEffectiveTargetBytes } from '../target-presets'
 import {
   CompressionError,
   type CompressionResult,
@@ -410,10 +411,11 @@ export async function compressImage(
 
   const codecs = customCodecs ?? createBrowserImageCodecs(onProgress)
   const originalBytes = buffer.byteLength
+  const effectiveTarget = computeEffectiveTargetBytes(targetBytes)
   const encodingTarget =
-    detected.format !== 'avif' && targetBytes > 4096
-      ? targetBytes - 850
-      : targetBytes
+    detected.format !== 'avif' && effectiveTarget > 4096
+      ? effectiveTarget - 850
+      : effectiveTarget
 
   let resultCandidate: Candidate
   let originalWidth = headerDims?.width ?? 0

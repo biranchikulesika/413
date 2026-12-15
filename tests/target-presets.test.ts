@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   BYTES_PER_KB,
   BYTES_PER_MB,
+  computeEffectiveTargetBytes,
   fromBytes,
   suggestDefaultTarget,
   toBytes,
   validateTargetSize,
 } from '../src/engines/target-presets'
+import { formatBytes } from '../src/lib/utils'
 
 describe('target-presets', () => {
   it('converts KB and MB consistently using 1024 base', () => {
@@ -52,5 +54,26 @@ describe('target-presets', () => {
     const fractionalMb = suggestDefaultTarget(Math.round(1.4 * BYTES_PER_MB))
     expect(fractionalMb.unit).toBe('MB')
     expect(Number(fractionalMb.value)).toBe(1.12)
+  })
+
+  it('computes a silent 10% smaller internal target and handles tiny/invalid edges', () => {
+    expect(computeEffectiveTargetBytes(50 * BYTES_PER_KB)).toBe(45 * BYTES_PER_KB)
+    expect(computeEffectiveTargetBytes(1024)).toBe(922)
+    expect(computeEffectiveTargetBytes(1)).toBe(1)
+    expect(computeEffectiveTargetBytes(0)).toBe(0)
+    expect(computeEffectiveTargetBytes(-500)).toBe(0)
+    expect(computeEffectiveTargetBytes(Number.NaN)).toBe(0)
+  })
+
+  it('formats file sizes up to 2 decimal places cleanly across B, KB, and MB', () => {
+    expect(formatBytes(0)).toBe('0 B')
+    expect(formatBytes(512)).toBe('512 B')
+    expect(formatBytes(45 * BYTES_PER_KB)).toBe('45 KB')
+    expect(formatBytes(Math.round(45.5 * BYTES_PER_KB))).toBe('45.5 KB')
+    expect(formatBytes(52009)).toBe('50.79 KB')
+    expect(formatBytes(BYTES_PER_MB - 1)).toBe('1 MB')
+    expect(formatBytes(1 * BYTES_PER_MB)).toBe('1 MB')
+    expect(formatBytes(Math.round(1.5 * BYTES_PER_MB))).toBe('1.5 MB')
+    expect(formatBytes(Math.round(15.24 * BYTES_PER_MB))).toBe('15.24 MB')
   })
 })

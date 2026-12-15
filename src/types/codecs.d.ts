@@ -1,0 +1,14 @@
+declare module 'upng-js' {
+  export function encode(
+    imgs: ArrayBuffer[],
+    w: number,
+    h: number,
+    cnum: number,
+    dels?: number[],
+  ): ArrayBuffer
+
+  const upng: {
+    encode: typeof encode
+  }
+  export default upng
+}

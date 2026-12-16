@@ -43,27 +43,39 @@ describe('target-presets', () => {
     expect(aggressive.error).toBeUndefined()
   })
 
-  it('suggests default targets 20% below original size and picks KB/MB from reduced size', () => {
-    const small = suggestDefaultTarget(400 * BYTES_PER_KB)
-    expect(small.unit).toBe('KB')
-    expect(Number(small.value)).toBe(320)
-
-    // 1.1 MB -> 0.88 MB (< 1 MB), so it switches to KB
-    const crossesToKb = suggestDefaultTarget(Math.round(1.1 * BYTES_PER_MB))
-    expect(crossesToKb.unit).toBe('KB')
-    expect(Number(crossesToKb.value)).toBe(901)
-
-    const tiny = suggestDefaultTarget(2 * BYTES_PER_KB)
-    expect(tiny.unit).toBe('KB')
-    expect(Number(tiny.value)).toBe(1)
-
-    const large = suggestDefaultTarget(5 * BYTES_PER_MB)
-    expect(large.unit).toBe('MB')
-    expect(Number(large.value)).toBe(4)
-
-    const fractionalMb = suggestDefaultTarget(Math.round(1.4 * BYTES_PER_MB))
-    expect(fractionalMb.unit).toBe('MB')
-    expect(Number(fractionalMb.value)).toBe(1.12)
+  it('suggests the nearest lower standard upload limit in KB below 5 MB and MB at/above 5 MB', () => {
+    expect(suggestDefaultTarget(76 * BYTES_PER_KB)).toEqual({
+      value: '50',
+      unit: 'KB',
+    })
+    expect(suggestDefaultTarget(500 * BYTES_PER_KB)).toEqual({
+      value: '100',
+      unit: 'KB',
+    })
+    expect(suggestDefaultTarget(2 * BYTES_PER_MB)).toEqual({
+      value: '1024',
+      unit: 'KB',
+    })
+    expect(suggestDefaultTarget(5 * BYTES_PER_MB)).toEqual({
+      value: '1',
+      unit: 'MB',
+    })
+    expect(suggestDefaultTarget(10 * BYTES_PER_MB)).toEqual({
+      value: '1',
+      unit: 'MB',
+    })
+    expect(suggestDefaultTarget(25 * BYTES_PER_MB)).toEqual({
+      value: '10',
+      unit: 'MB',
+    })
+    expect(suggestDefaultTarget(40 * BYTES_PER_KB)).toEqual({
+      value: '20',
+      unit: 'KB',
+    })
+    expect(suggestDefaultTarget(2 * BYTES_PER_KB)).toEqual({
+      value: '1',
+      unit: 'KB',
+    })
   })
 
   it('computes a silent 10% smaller internal target and handles tiny/invalid edges', () => {

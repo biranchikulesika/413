@@ -30,6 +30,19 @@ export function fromBytes(bytes: number, unit: SizeUnit): number {
   return Number(raw.toFixed(unit === 'MB' ? 2 : 0))
 }
 
+const STANDARD_TARGET_BYTES: readonly number[] = [
+  1 * BYTES_PER_KB,
+  5 * BYTES_PER_KB,
+  10 * BYTES_PER_KB,
+  20 * BYTES_PER_KB,
+  50 * BYTES_PER_KB,
+  100 * BYTES_PER_KB,
+  1 * BYTES_PER_MB,
+  10 * BYTES_PER_MB,
+]
+
+const KB_UNIT_THRESHOLD_BYTES = 5 * BYTES_PER_MB
+
 export function suggestDefaultTarget(originalBytes: number): {
   value: string
   unit: SizeUnit
@@ -37,21 +50,20 @@ export function suggestDefaultTarget(originalBytes: number): {
   if (!Number.isFinite(originalBytes) || originalBytes <= 0) {
     return { value: '', unit: 'KB' }
   }
-  // Aim for 20% reduction (80% of original size) using MB when >= 1 MB, else KB
-  const ideal = Math.round(originalBytes * 0.8)
-  if (ideal >= BYTES_PER_MB) {
-    const rawMb = ideal / BYTES_PER_MB
-    const mb = Math.max(0.1, Number(rawMb.toFixed(rawMb < 10 ? 2 : 1)))
-    if (toBytes(mb, 'MB') <= originalBytes) {
-      return { value: String(mb), unit: 'MB' }
+
+  let chosenBytes = STANDARD_TARGET_BYTES[0]
+  for (let i = STANDARD_TARGET_BYTES.length - 1; i >= 0; i--) {
+    if (STANDARD_TARGET_BYTES[i] < originalBytes) {
+      chosenBytes = STANDARD_TARGET_BYTES[i]
+      break
     }
   }
-  const maxKb = Math.max(1, Math.floor(originalBytes / BYTES_PER_KB))
-  let kb = Math.max(1, Math.min(maxKb, Math.round(ideal / BYTES_PER_KB)))
-  if (kb === maxKb && maxKb > 1) {
-    kb = maxKb - 1
+
+  const unit: SizeUnit = originalBytes < KB_UNIT_THRESHOLD_BYTES ? 'KB' : 'MB'
+  return {
+    value: String(fromBytes(chosenBytes, unit)),
+    unit,
   }
-  return { value: String(kb), unit: 'KB' }
 }
 
 export function validateTargetSize(

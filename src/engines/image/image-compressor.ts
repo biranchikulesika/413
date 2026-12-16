@@ -334,6 +334,18 @@ async function optimizeLossyImage(
 
 const PNG_PALETTE_STEPS = [256, 160, 96, 64, 32, 16] as const
 
+async function maybeTightenPng(
+  quantized: ArrayBuffer,
+  targetBytes: number,
+  codecs: ImageCodecs,
+): Promise<ArrayBuffer> {
+  if (quantized.byteLength > targetBytes * 1.25) {
+    return quantized
+  }
+  const tightened = await codecs.optimisePng(quantized, 2)
+  return tightened.byteLength < quantized.byteLength ? tightened : quantized
+}
+
 async function optimizePngImage(
   originalBuffer: ArrayBuffer,
   targetBytes: number,
@@ -384,9 +396,7 @@ async function optimizePngImage(
       percent: 42 + i * 6,
     })
     const quantized = await codecs.quantizePng(decoded, colors)
-    const tightened = await codecs.optimisePng(quantized, 2)
-    const chosen =
-      tightened.byteLength < quantized.byteLength ? tightened : quantized
+    const chosen = await maybeTightenPng(quantized, targetBytes, codecs)
 
     if (chosen.byteLength < best.buffer.byteLength) {
       best = {
@@ -424,9 +434,7 @@ async function optimizePngImage(
       const scaled = await codecs.resizeImage(decoded, nextW, nextH)
       for (const colors of [256, 64, 24] as const) {
         const quantized = await codecs.quantizePng(scaled, colors)
-        const tightened = await codecs.optimisePng(quantized, 2)
-        const chosen =
-          tightened.byteLength < quantized.byteLength ? tightened : quantized
+        const chosen = await maybeTightenPng(quantized, targetBytes, codecs)
 
         if (chosen.byteLength < best.buffer.byteLength) {
           best = {
@@ -455,9 +463,7 @@ async function optimizePngImage(
       const scaled = await codecs.resizeImage(decoded, nextW, nextH)
       for (const colors of [64, 16, 8] as const) {
         const quantized = await codecs.quantizePng(scaled, colors)
-        const tightened = await codecs.optimisePng(quantized, 2)
-        const chosen =
-          tightened.byteLength < quantized.byteLength ? tightened : quantized
+        const chosen = await maybeTightenPng(quantized, targetBytes, codecs)
 
         if (chosen.byteLength < best.buffer.byteLength) {
           best = {

@@ -356,9 +356,14 @@ async function optimizePngImage(
   originalWidth: number
   originalHeight: number
 }> {
-  const lossless = await codecs.optimisePng(originalBuffer, 2)
   const decoded = await codecs.decodePng(originalBuffer)
   assertSafeDimensions(decoded.width, decoded.height)
+
+  // Lossless OxiPNG rarely saves >33%; skip it when far above target
+  const lossless =
+    originalBuffer.byteLength <= targetBytes * 1.5
+      ? await codecs.optimisePng(originalBuffer, 2)
+      : originalBuffer
 
   if (lossless.byteLength <= targetBytes) {
     return {
@@ -384,35 +389,37 @@ async function optimizePngImage(
     strategy: 'oxipng-lossless',
   }
 
-  onProgress?.({
-    stage: 'Quantizing PNG palette',
-    percent: 40,
-  })
-
-  for (let i = 0; i < PNG_PALETTE_STEPS.length; i++) {
-    const colors = PNG_PALETTE_STEPS[i]
+  if (originalBuffer.byteLength <= targetBytes * 6) {
     onProgress?.({
-      stage: `Quantizing PNG (${colors} colors)`,
-      percent: 42 + i * 6,
+      stage: 'Quantizing PNG palette',
+      percent: 40,
     })
-    const quantized = await codecs.quantizePng(decoded, colors)
-    const chosen = await maybeTightenPng(quantized, targetBytes, codecs)
 
-    if (chosen.byteLength < best.buffer.byteLength) {
-      best = {
-        buffer: chosen,
-        width: decoded.width,
-        height: decoded.height,
-        resized: false,
-        strategy: 'png-palette',
+    for (let i = 0; i < PNG_PALETTE_STEPS.length; i++) {
+      const colors = PNG_PALETTE_STEPS[i]
+      onProgress?.({
+        stage: `Quantizing PNG (${colors} colors)`,
+        percent: 42 + i * 6,
+      })
+      const quantized = await codecs.quantizePng(decoded, colors)
+      const chosen = await maybeTightenPng(quantized, targetBytes, codecs)
+
+      if (chosen.byteLength < best.buffer.byteLength) {
+        best = {
+          buffer: chosen,
+          width: decoded.width,
+          height: decoded.height,
+          resized: false,
+          strategy: 'png-palette',
+        }
       }
-    }
 
-    if (chosen.byteLength <= targetBytes) {
-      return {
-        candidate: best,
-        originalWidth: decoded.width,
-        originalHeight: decoded.height,
+      if (chosen.byteLength <= targetBytes) {
+        return {
+          candidate: best,
+          originalWidth: decoded.width,
+          originalHeight: decoded.height,
+        }
       }
     }
   }
@@ -451,6 +458,10 @@ async function optimizePngImage(
             originalWidth: decoded.width,
             originalHeight: decoded.height,
           }
+        }
+        // If 256 colors at this scale is still >2.5x target, jump to next smaller scale
+        if (colors === 256 && chosen.byteLength > targetBytes * 2.5) {
+          break
         }
       }
     }

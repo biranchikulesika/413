@@ -228,11 +228,17 @@ interface CandidateImageStream {
   originalBytes: number
 }
 
-function collectCompressibleImages(doc: PDFDocument): {
+function collectCompressibleImages(
+  doc: PDFDocument,
+  options?: { aggressive?: boolean },
+): {
   totalImages: number
   candidates: CandidateImageStream[]
   skippedCount: number
 } {
+  const aggressive = Boolean(options?.aggressive)
+  const minDimension = aggressive ? 32 : 64
+  const minBytes = aggressive ? 1536 : 6 * 1024
   const smaskRefs = new Set<string>()
   const indirectObjects = doc.context.enumerateIndirectObjects()
 
@@ -273,10 +279,10 @@ function collectCompressibleImages(doc: PDFDocument): {
 
     // Skip tiny icons or non-8-bit images
     if (
-      width < 64 ||
-      height < 64 ||
+      width < minDimension ||
+      height < minDimension ||
       bpc !== 8 ||
-      obj.contents.length < 6 * 1024 ||
+      obj.contents.length < minBytes ||
       width * height > 32_000_000
     ) {
       skippedCount++
@@ -434,15 +440,19 @@ export async function optimizePdfEmbeddedImages(
   options: {
     jpegQuality: number
     maxDimension: number
+    aggressive?: boolean
   },
   reencoder: PdfImageReencoder,
 ): Promise<PdfImageOptimizationPassResult> {
+  const aggressive = Boolean(options.aggressive)
   const doc = await PDFDocument.load(pdfBuffer, {
     ignoreEncryption: false,
     updateMetadata: false,
   })
   const pageCount = doc.getPageCount()
-  const { candidates, skippedCount } = collectCompressibleImages(doc)
+  const { candidates, skippedCount } = collectCompressibleImages(doc, {
+    aggressive,
+  })
 
   if (candidates.length === 0) {
     return {
@@ -469,18 +479,19 @@ export async function optimizePdfEmbeddedImages(
       let targetH = decoded.height
       const longest = Math.max(decoded.width, decoded.height)
 
+      const minDim = aggressive ? 32 : 64
       if (options.maxDimension > 0 && longest > options.maxDimension) {
         const scale = options.maxDimension / longest
-        targetW = Math.max(64, Math.round(decoded.width * scale))
-        targetH = Math.max(64, Math.round(decoded.height * scale))
+        targetW = Math.max(minDim, Math.round(decoded.width * scale))
+        targetH = Math.max(minDim, Math.round(decoded.height * scale))
         working = await reencoder.resizeImage(decoded, targetW, targetH)
       }
 
       const encodedBuf = await reencoder.encodeJpeg(working, options.jpegQuality)
       const encodedBytes = new Uint8Array(encodedBuf)
 
-      // Only replace if meaningfully smaller (at least 4% savings)
-      if (encodedBytes.length >= candidate.originalBytes * 0.96) {
+      const minSavingsRatio = aggressive ? 1 : 0.96
+      if (encodedBytes.length >= candidate.originalBytes * minSavingsRatio) {
         imagesSkipped++
         continue
       }

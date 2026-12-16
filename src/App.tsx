@@ -5,8 +5,11 @@ import { DropZone, type SelectedFileItem } from '@/components/DropZone'
 import { TargetSizeControl } from '@/components/TargetSizeControl'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { useMobileKeyboardVisible } from '@/lib/mobile-keyboard'
 import { useOfflineReadiness } from '@/lib/offline-ready'
+import { cn } from '@/lib/utils'
 import { detectBlobSignature } from '@/engines/file-signature'
+import { readPdfPageCount } from '@/engines/pdf/pdf-page-count'
 import {
   fromBytes,
   type SizeUnit,
@@ -47,7 +50,9 @@ function makeCacheKey(itemId: string, targetBytes: number): string {
   return `${itemId}:${targetBytes}`
 }
 
-async function inspectSelectedFile(file: File): Promise<SelectedFileItem> {
+async function inspectSelectedFile(
+  file: File,
+): Promise<SelectedFileItem | null> {
   const id = createId()
   try {
     const detected = await detectBlobSignature(file)
@@ -58,34 +63,14 @@ async function inspectSelectedFile(file: File): Promise<SelectedFileItem> {
       file,
       detected,
       previewUrl,
+      pageCount: null,
       status: 'ready',
       progress: null,
       result: null,
       downloadUrl: null,
-      errorMessage: null,
-      errorCategory: null,
     }
-  } catch (err) {
-    const compErr =
-      err instanceof CompressionError
-        ? err
-        : new CompressionError(
-            'UNSUPPORTED_TYPE',
-            'Could not read or recognize this file.',
-            'validation',
-          )
-    return {
-      id,
-      file,
-      detected: null,
-      previewUrl: null,
-      status: 'error',
-      progress: null,
-      result: null,
-      downloadUrl: null,
-      errorMessage: compErr.userMessage,
-      errorCategory: compErr.category,
-    }
+  } catch {
+    return null
   }
 }
 
@@ -93,6 +78,7 @@ export function App() {
   const [item, setItem] = React.useState<SelectedFileItem | null>(null)
   const [targetValue, setTargetValue] = React.useState('')
   const [targetUnit, setTargetUnit] = React.useState<SizeUnit>('KB')
+  const [isTargetInputFocused, setIsTargetInputFocused] = React.useState(false)
 
   const clientRef = React.useRef<CompressionClient | null>(null)
   const itemRef = React.useRef<SelectedFileItem | null>(item)
@@ -103,6 +89,7 @@ export function App() {
   const cancelledTargetBytesRef = React.useRef<number | null>(null)
 
   const { showOfflineOverlay } = useOfflineReadiness()
+  const hideMobileHeader = useMobileKeyboardVisible(isTargetInputFocused)
 
   React.useEffect(() => {
     itemRef.current = item
@@ -147,11 +134,7 @@ export function App() {
 
   const targetValidation = React.useMemo(() => {
     if (item && item.detected !== null) {
-      return validateTargetSize(
-        targetBytes,
-        item.file.size,
-        item.detected.category,
-      )
+      return validateTargetSize(targetBytes, item.file.size)
     }
     return validateTargetSize(targetBytes, 0)
   }, [targetBytes, item])
@@ -186,8 +169,6 @@ export function App() {
           progress: { stage: 'Complete', percent: 100 },
           result,
           downloadUrl,
-          errorMessage: null,
-          errorCategory: null,
         }
       })
     },
@@ -236,8 +217,6 @@ export function App() {
               progress: null,
               result: null,
               downloadUrl: null,
-              errorMessage: null,
-              errorCategory: null,
             }
           })
         }
@@ -270,8 +249,6 @@ export function App() {
             progress: null,
             result: null,
             downloadUrl: null,
-            errorMessage: null,
-            errorCategory: null,
           }
         })
       }
@@ -303,18 +280,12 @@ export function App() {
           // Do not surface background speculative failures before user action
           if (job.mode === 'silent') return
 
-          const compErr =
-            err instanceof CompressionError
-              ? err
-              : new CompressionError(
-                  'COMPRESSION_FAILED',
-                  'Compression failed unexpectedly for this file.',
-                  'processing',
-                )
+          const isCancelled =
+            err instanceof CompressionError && err.code === 'CANCELLED'
 
           setItem((prev) => {
             if (!prev || prev.id !== targetItem.id) return prev
-            if (compErr.code === 'CANCELLED') {
+            if (isCancelled) {
               cancelledTargetBytesRef.current = job.targetBytes
               return {
                 ...prev,
@@ -324,10 +295,8 @@ export function App() {
             }
             return {
               ...prev,
-              status: 'error',
+              status: 'ready',
               progress: null,
-              errorMessage: compErr.userMessage,
-              errorCategory: compErr.category,
             }
           })
         })
@@ -338,22 +307,34 @@ export function App() {
   const handleFileSelected = React.useCallback(
     async (file: File) => {
       const seq = ++selectionSeqRef.current
-      clearDebounceTimer()
-      cancelActiveJob()
-      cacheRef.current.clear()
-      cancelledTargetBytesRef.current = null
-
       const inspected = await inspectSelectedFile(file)
+      if (!inspected) {
+        return
+      }
       if (seq !== selectionSeqRef.current) {
         revokeItemUrls(inspected)
         return
       }
+
+      clearDebounceTimer()
+      cancelActiveJob()
+      cacheRef.current.clear()
+      cancelledTargetBytesRef.current = null
 
       itemRef.current = inspected
       setItem((prev) => {
         revokeItemUrls(prev)
         return inspected
       })
+
+      if (inspected.detected?.category === 'pdf') {
+        void readPdfPageCount(file).then((pageCount) => {
+          if (pageCount === null || seq !== selectionSeqRef.current) return
+          setItem((prev) =>
+            prev && prev.id === inspected.id ? { ...prev, pageCount } : prev,
+          )
+        })
+      }
 
       if (inspected.detected !== null) {
         const suggested = suggestDefaultTarget(inspected.file.size)
@@ -386,25 +367,20 @@ export function App() {
     const current = itemRef.current
     if (!current || !current.detected) return
 
-    // Clear stale done/cancelled/error state when targetBytes changes for a valid file
+    // Clear stale done/cancelled state when targetBytes changes for a valid file
     if (
       (current.status === 'done' &&
         current.result &&
         current.result.targetBytes !== targetBytes) ||
       (current.status === 'cancelled' &&
-        cancelledTargetBytesRef.current !== targetBytes) ||
-      current.status === 'error'
+        cancelledTargetBytesRef.current !== targetBytes)
     ) {
       if (cancelledTargetBytesRef.current !== targetBytes) {
         cancelledTargetBytesRef.current = null
       }
       setItem((prev) => {
         if (!prev || prev.id !== current.id) return prev
-        if (
-          prev.status !== 'done' &&
-          prev.status !== 'cancelled' &&
-          prev.status !== 'error'
-        ) {
+        if (prev.status !== 'done' && prev.status !== 'cancelled') {
           return prev
         }
         if (prev.downloadUrl) {
@@ -416,8 +392,6 @@ export function App() {
           progress: null,
           result: null,
           downloadUrl: null,
-          errorMessage: null,
-          errorCategory: null,
         }
       })
     }
@@ -474,7 +448,12 @@ export function App() {
     startCompressionJob,
   ])
 
+  const handleTargetInputFocus = React.useCallback(() => {
+    setIsTargetInputFocused(true)
+  }, [])
+
   const handleTargetInputBlur = React.useCallback(() => {
+    setIsTargetInputFocused(false)
     if (debounceTimerRef.current === null) return
     clearDebounceTimer()
     const current = itemRef.current
@@ -534,9 +513,21 @@ export function App() {
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => e.preventDefault()}
     >
-      <main className="mx-auto grid h-full w-full max-w-2xl grid-rows-[1fr_auto_1fr] gap-4 overflow-hidden px-4 py-4 sm:px-6 sm:py-6">
+      <main
+        className={cn(
+          'mx-auto h-full w-full max-w-2xl overflow-hidden px-4 sm:grid sm:grid-rows-[1fr_auto_1fr] sm:gap-4 sm:px-6 sm:py-6',
+          hideMobileHeader
+            ? 'flex flex-col items-center justify-start pt-2.5 pb-2'
+            : 'grid grid-rows-[1fr_auto_1fr] gap-4 py-4',
+        )}
+      >
         {/* Header */}
-        <header className="flex flex-col items-center justify-center gap-1.5 self-start text-center">
+        <header
+          className={cn(
+            'flex-col items-center justify-center gap-1.5 self-start text-center',
+            hideMobileHeader ? 'hidden sm:flex' : 'flex',
+          )}
+        >
           <h1 className="flex items-center justify-center">
             <img
               src={logoUrl}
@@ -567,6 +558,7 @@ export function App() {
             onUnitChange={handleUnitChange}
             validation={targetValidation}
             onSubmit={handleCompress}
+            onInputFocus={handleTargetInputFocus}
             onInputBlur={handleTargetInputBlur}
             disabled={isBusy}
           />
@@ -583,7 +575,10 @@ export function App() {
           </div>
         </Card>
 
-        <div aria-hidden="true" />
+        <div
+          aria-hidden="true"
+          className={hideMobileHeader ? 'hidden sm:block' : undefined}
+        />
       </main>
 
       {showOfflineOverlay && (

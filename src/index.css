@@ -1,11 +1,25 @@
 @import "tailwindcss";
 
 @layer base {
+  *,
+  *::before,
+  *::after {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  input,
+  textarea {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
   html,
   body,
   #root {
     height: 100%;
     overflow: hidden;
+    -webkit-touch-callout: none;
   }
 
   html {

@@ -171,6 +171,9 @@ async function binarySearchLossyQuality(
 }
 
 const SCALE_STEPS = [0.82, 0.66, 0.52, 0.4] as const
+const DEEP_SCALE_STEPS = [0.4, 0.3, 0.22, 0.15, 0.1] as const
+const DEEP_MIN_LOSSY_QUALITY = 8
+const DEEP_MIN_DIMENSION = 64
 
 async function optimizeLossyImage(
   decoded: ImageData,
@@ -218,33 +221,96 @@ async function optimizeLossyImage(
   }
 
   const maxSide = Math.max(decoded.width, decoded.height)
-  if (maxSide <= 240) {
-    return overallSmallest
+  if (maxSide > 240) {
+    for (let i = 0; i < SCALE_STEPS.length; i++) {
+      const scale = SCALE_STEPS[i]
+      const nextW = Math.max(1, Math.round(decoded.width * scale))
+      const nextH = Math.max(1, Math.round(decoded.height * scale))
+      if (Math.max(nextW, nextH) < 200) break
+
+      onProgress?.({
+        stage: `Scaling dimensions (${nextW}×${nextH})`,
+        percent: 74 + i * 5,
+      })
+
+      const scaled = await resizeFn(decoded, nextW, nextH)
+      const scaledSearch = await binarySearchLossyQuality(
+        (q) => encodeFn(scaled, q),
+        targetBytes,
+        minQuality,
+        86,
+        70,
+      )
+
+      if (scaledSearch.bestFitting) {
+        return {
+          buffer: scaledSearch.bestFitting,
+          width: nextW,
+          height: nextH,
+          resized: true,
+          strategy: `${strategy}-resized`,
+        }
+      }
+
+      if (scaledSearch.smallest.byteLength < overallSmallest.buffer.byteLength) {
+        overallSmallest = {
+          buffer: scaledSearch.smallest,
+          width: nextW,
+          height: nextH,
+          resized: true,
+          strategy: `${strategy}-resized`,
+        }
+      }
+    }
   }
 
-  for (let i = 0; i < SCALE_STEPS.length; i++) {
-    const scale = SCALE_STEPS[i]
+  // Deep fallback: push quality and dimensions further to satisfy strict target limits
+  const fullResDeep = await binarySearchLossyQuality(
+    (q) => encodeFn(decoded, q),
+    targetBytes,
+    DEEP_MIN_LOSSY_QUALITY,
+    Math.max(DEEP_MIN_LOSSY_QUALITY, minQuality - 1),
+    Math.round((DEEP_MIN_LOSSY_QUALITY + minQuality) / 2),
+  )
+
+  if (fullResDeep.bestFitting) {
+    return {
+      buffer: fullResDeep.bestFitting,
+      width: decoded.width,
+      height: decoded.height,
+      resized: false,
+      strategy,
+    }
+  }
+
+  if (fullResDeep.smallest.byteLength < overallSmallest.buffer.byteLength) {
+    overallSmallest = {
+      buffer: fullResDeep.smallest,
+      width: decoded.width,
+      height: decoded.height,
+      resized: false,
+      strategy,
+    }
+  }
+
+  for (let i = 0; i < DEEP_SCALE_STEPS.length; i++) {
+    const scale = DEEP_SCALE_STEPS[i]
     const nextW = Math.max(1, Math.round(decoded.width * scale))
     const nextH = Math.max(1, Math.round(decoded.height * scale))
-    if (Math.max(nextW, nextH) < 200) break
-
-    onProgress?.({
-      stage: `Scaling dimensions (${nextW}×${nextH})`,
-      percent: 74 + i * 5,
-    })
+    if (Math.max(nextW, nextH) < DEEP_MIN_DIMENSION) break
 
     const scaled = await resizeFn(decoded, nextW, nextH)
-    const scaledSearch = await binarySearchLossyQuality(
+    const scaledDeep = await binarySearchLossyQuality(
       (q) => encodeFn(scaled, q),
       targetBytes,
-      minQuality,
-      86,
-      70,
+      DEEP_MIN_LOSSY_QUALITY,
+      50,
+      26,
     )
 
-    if (scaledSearch.bestFitting) {
+    if (scaledDeep.bestFitting) {
       return {
-        buffer: scaledSearch.bestFitting,
+        buffer: scaledDeep.bestFitting,
         width: nextW,
         height: nextH,
         resized: true,
@@ -252,9 +318,9 @@ async function optimizeLossyImage(
       }
     }
 
-    if (scaledSearch.smallest.byteLength < overallSmallest.buffer.byteLength) {
+    if (scaledDeep.smallest.byteLength < overallSmallest.buffer.byteLength) {
       overallSmallest = {
-        buffer: scaledSearch.smallest,
+        buffer: scaledDeep.smallest,
         width: nextW,
         height: nextH,
         resized: true,
@@ -357,6 +423,37 @@ async function optimizePngImage(
 
       const scaled = await codecs.resizeImage(decoded, nextW, nextH)
       for (const colors of [256, 64, 24] as const) {
+        const quantized = await codecs.quantizePng(scaled, colors)
+        const tightened = await codecs.optimisePng(quantized, 2)
+        const chosen =
+          tightened.byteLength < quantized.byteLength ? tightened : quantized
+
+        if (chosen.byteLength < best.buffer.byteLength) {
+          best = {
+            buffer: chosen,
+            width: nextW,
+            height: nextH,
+            resized: true,
+            strategy: 'png-palette-resized',
+          }
+        }
+        if (chosen.byteLength <= targetBytes) {
+          return {
+            candidate: best,
+            originalWidth: decoded.width,
+            originalHeight: decoded.height,
+          }
+        }
+      }
+    }
+    for (let i = 0; i < DEEP_SCALE_STEPS.length; i++) {
+      const scale = DEEP_SCALE_STEPS[i]
+      const nextW = Math.max(1, Math.round(decoded.width * scale))
+      const nextH = Math.max(1, Math.round(decoded.height * scale))
+      if (Math.max(nextW, nextH) < DEEP_MIN_DIMENSION) break
+
+      const scaled = await codecs.resizeImage(decoded, nextW, nextH)
+      for (const colors of [64, 16, 8] as const) {
         const quantized = await codecs.quantizePng(scaled, colors)
         const tightened = await codecs.optimisePng(quantized, 2)
         const chosen =

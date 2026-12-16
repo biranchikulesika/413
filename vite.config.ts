@@ -146,8 +146,8 @@ export default defineConfig({
   },
   assetsInclude: ['**/*.wasm'],
   optimizeDeps: {
+    include: ['@neslinesli93/qpdf-wasm'],
     exclude: [
-      '@neslinesli93/qpdf-wasm',
       '@jsquash/jpeg',
       '@jsquash/oxipng',
       '@jsquash/png',

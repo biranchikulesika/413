@@ -72,6 +72,23 @@ function classifyQpdfError(
   )
 }
 
+function resolveQpdfFactory(mod: unknown): QpdfModuleFactory | null {
+  if (typeof mod === 'function') return mod as QpdfModuleFactory
+  if (mod && typeof mod === 'object') {
+    const rec = mod as { default?: unknown }
+    if (typeof rec.default === 'function') {
+      return rec.default as QpdfModuleFactory
+    }
+    if (rec.default && typeof rec.default === 'object') {
+      const inner = rec.default as { default?: unknown }
+      if (typeof inner.default === 'function') {
+        return inner.default as QpdfModuleFactory
+      }
+    }
+  }
+  return null
+}
+
 let cachedQpdfFactory: Promise<{
   createModule: QpdfModuleFactory
   wasmUrl: string
@@ -81,13 +98,16 @@ async function loadQpdfFactory() {
   if (!cachedQpdfFactory) {
     cachedQpdfFactory = (async () => {
       try {
-        const [{ default: createModule }, { default: wasmUrl }] =
-          await Promise.all([
-            import('@neslinesli93/qpdf-wasm'),
-            import('@neslinesli93/qpdf-wasm/dist/qpdf.wasm?url'),
-          ])
+        const [qpdfMod, { default: wasmUrl }] = await Promise.all([
+          import('@neslinesli93/qpdf-wasm'),
+          import('@neslinesli93/qpdf-wasm/dist/qpdf.wasm?url'),
+        ])
+        const createModule = resolveQpdfFactory(qpdfMod)
+        if (!createModule) {
+          throw new Error('QPDF module factory export not found')
+        }
         return {
-          createModule: createModule as unknown as QpdfModuleFactory,
+          createModule,
           wasmUrl,
         }
       } catch (err) {
@@ -111,7 +131,15 @@ export function createBrowserQpdfEngine(wasmUrlOverride?: string): QpdfEngine {
       let wasmUrl: string
       if (wasmUrlOverride) {
         const mod = await import('@neslinesli93/qpdf-wasm')
-        createModule = mod.default as unknown as QpdfModuleFactory
+        const resolved = resolveQpdfFactory(mod)
+        if (!resolved) {
+          throw new CompressionError(
+            'WASM_LOAD_FAILED',
+            'Failed to initialize the local QPDF WebAssembly engine.',
+            'processing',
+          )
+        }
+        createModule = resolved
         wasmUrl = wasmUrlOverride
       } else {
         const loaded = await loadQpdfFactory()

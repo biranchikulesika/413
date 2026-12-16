@@ -17,20 +17,30 @@ describe('target-presets', () => {
     expect(fromBytes(2 * BYTES_PER_MB, 'MB')).toBe(2)
   })
 
-  it('validates target size against original size (<= original allowed)', () => {
+  it('validates target size against original size and only emits an error when exceeding original size', () => {
     const orig = 1 * BYTES_PER_MB
-    expect(validateTargetSize(0, orig).valid).toBe(false)
-    expect(validateTargetSize(512, orig).valid).toBe(false)
+    const zero = validateTargetSize(0, orig)
+    expect(zero.valid).toBe(false)
+    expect(zero.error).toBeUndefined()
+
+    const tooSmall = validateTargetSize(512, orig)
+    expect(tooSmall.valid).toBe(false)
+    expect(tooSmall.error).toBeUndefined()
+
     expect(validateTargetSize(orig, orig).valid).toBe(true)
-    expect(validateTargetSize(orig + 1, orig).valid).toBe(false)
+
+    const tooLarge = validateTargetSize(orig + 1, orig)
+    expect(tooLarge.valid).toBe(false)
+    expect(tooLarge.error).toBe(
+      'Target size must be less than the original file size.',
+    )
 
     const valid = validateTargetSize(500 * BYTES_PER_KB, orig)
     expect(valid.valid).toBe(true)
-    expect(valid.warning).toBeUndefined()
 
-    const aggressive = validateTargetSize(30 * BYTES_PER_KB, orig, 'pdf')
+    const aggressive = validateTargetSize(30 * BYTES_PER_KB, orig)
     expect(aggressive.valid).toBe(true)
-    expect(aggressive.warning).toBeTruthy()
+    expect(aggressive.error).toBeUndefined()
   })
 
   it('suggests default targets 20% below original size and picks KB/MB from reduced size', () => {

@@ -1,16 +1,13 @@
 import {
-  AlertCircle,
   ArrowUpFromLine,
   Download,
   FileText,
   Loader2,
-  X,
+  Trash2,
 } from 'lucide-react'
 import * as React from 'react'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import type {
-  CompressionErrorCategory,
   CompressionProgress,
   CompressionResult,
   DetectedFileType,
@@ -26,7 +23,6 @@ export type QueueItemStatus =
   | 'ready'
   | 'compressing'
   | 'done'
-  | 'error'
   | 'cancelled'
 
 export interface SelectedFileItem {
@@ -34,12 +30,11 @@ export interface SelectedFileItem {
   file: File
   detected: DetectedFileType | null
   previewUrl: string | null
+  pageCount: number | null
   status: QueueItemStatus
   progress: CompressionProgress | null
   result: CompressionResult | null
   downloadUrl: string | null
-  errorMessage: string | null
-  errorCategory: CompressionErrorCategory | null
 }
 
 interface DropZoneProps {
@@ -53,21 +48,6 @@ interface DropZoneProps {
 
 const ACCEPTED_TYPES =
   '.pdf,application/pdf,image/jpeg,image/png,image/webp,image/avif,.jpg,.jpeg,.png,.webp,.avif'
-
-function getCategoryLabel(category: CompressionErrorCategory | null): string {
-  switch (category) {
-    case 'validation':
-      return 'File check'
-    case 'resource':
-      return 'Memory limit'
-    case 'compatibility':
-      return 'Compatibility'
-    case 'processing':
-      return 'Processing'
-    default:
-      return 'Notice'
-  }
-}
 
 export function DropZone({
   item,
@@ -84,6 +64,7 @@ export function DropZone({
   const isBusy = item?.status === 'compressing'
   const pickerDisabled = disabled || isBusy
   const [nameHead, nameTail] = item ? splitFilenameMiddle(item.file.name) : ['', '']
+  const pdfPageCount = item?.result?.metadata?.pages ?? item?.pageCount ?? null
 
   const handleOpenPicker = () => {
     if (pickerDisabled) return
@@ -210,17 +191,19 @@ export function DropZone({
         <>
           {/* Top-right Clear action */}
           <div className="absolute top-3 right-3">
-            <Button
+            <button
               type="button"
-              variant="outline"
-              size="sm"
               onClick={onClear}
               aria-label="Clear file"
-              className="h-7 bg-white px-3 text-xs dark:border-white/[0.14] dark:bg-[#141414] dark:hover:bg-[#1c1c1e]"
+              title="Clear"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center text-zinc-400 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3] dark:text-zinc-500 dark:hover:text-white dark:focus-visible:ring-[#2997ff]"
             >
-              <X className="h-3 w-3" aria-hidden="true" />
-              Clear
-            </Button>
+              <Trash2
+                className="h-4 w-4"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+            </button>
           </div>
 
           <div className="flex w-full max-w-md flex-col items-center">
@@ -249,23 +232,29 @@ export function DropZone({
                     strokeWidth={1.5}
                     aria-hidden="true"
                   />
-                  <div className="w-full space-y-1.5 opacity-35">
-                    <div className="h-1 w-full rounded-full bg-zinc-400 dark:bg-zinc-500" />
-                    <div className="h-1 w-4/5 rounded-full bg-zinc-400 dark:bg-zinc-500" />
-                    <div className="h-1 w-3/5 rounded-full bg-zinc-400 dark:bg-zinc-500" />
-                  </div>
+                  {typeof pdfPageCount === 'number' ? (
+                    <span className="font-mono text-[11px] font-medium tabular-nums text-zinc-500 dark:text-zinc-400">
+                      {pdfPageCount} {pdfPageCount === 1 ? 'page' : 'pages'}
+                    </span>
+                  ) : (
+                    <div className="w-full space-y-1.5 opacity-35">
+                      <div className="h-1 w-full rounded-full bg-zinc-400 dark:bg-zinc-500" />
+                      <div className="h-1 w-4/5 rounded-full bg-zinc-400 dark:bg-zinc-500" />
+                      <div className="h-1 w-3/5 rounded-full bg-zinc-400 dark:bg-zinc-500" />
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div
                   onClick={handleOpenPicker}
                   className={cn(
-                    'flex h-36 w-36 items-center justify-center sm:h-40 sm:w-40',
+                    'flex h-36 w-28 flex-col items-center justify-center gap-2 rounded-2xl bg-white px-4 shadow-[0_4px_16px_rgba(0,0,0,0.06)] sm:h-40 sm:w-32 dark:bg-[#141414] dark:shadow-none dark:ring-1 dark:ring-white/[0.1]',
                     !pickerDisabled && 'cursor-pointer',
                   )}
                 >
-                  <AlertCircle
-                    className="h-10 w-10 text-red-500 dark:text-red-400"
-                    strokeWidth={1.75}
+                  <FileText
+                    className="h-10 w-10 text-zinc-700 dark:text-zinc-200"
+                    strokeWidth={1.5}
                     aria-hidden="true"
                   />
                 </div>
@@ -315,56 +304,24 @@ export function DropZone({
             </div>
 
             {/* Completed result */}
-            {item.status === 'done' && item.result && (
-              <div className="mt-3 flex flex-col items-center gap-2">
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  {!item.result.targetAchieved && (
-                    <Badge variant="warning">Quality floor reached</Badge>
-                  )}
-
-                  {item.result.metadata?.resized &&
-                    item.result.metadata.width &&
-                    item.result.metadata.height && (
-                      <span className="font-mono text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400">
-                        {item.result.metadata.width}×
-                        {item.result.metadata.height}px
-                      </span>
+            {item.status === 'done' && item.result && item.downloadUrl && (
+              <div className="mt-3 flex items-center justify-center">
+                <Button
+                  asChild
+                  size="sm"
+                  className="h-7 bg-[#0071e3] px-3.5 text-xs text-white hover:bg-[#0077ed] dark:bg-[#0a84ff] dark:text-white dark:hover:bg-[#2997ff]"
+                >
+                  <a
+                    href={item.downloadUrl}
+                    download={buildCompressedFilename(
+                      item.file.name,
+                      item.result.format,
                     )}
-                  {typeof item.result.metadata?.pages === 'number' && (
-                    <span className="font-mono text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400">
-                      {item.result.metadata.pages}{' '}
-                      {item.result.metadata.pages === 1 ? 'page' : 'pages'}
-                    </span>
-                  )}
-
-                  {item.downloadUrl && (
-                    <Button
-                      asChild
-                      size="sm"
-                      className="h-7 bg-[#0071e3] px-3.5 text-xs text-white hover:bg-[#0077ed] dark:bg-[#0a84ff] dark:text-white dark:hover:bg-[#2997ff]"
-                    >
-                      <a
-                        href={item.downloadUrl}
-                        download={buildCompressedFilename(
-                          item.file.name,
-                          item.result.format,
-                        )}
-                      >
-                        <Download className="h-3 w-3" aria-hidden="true" />
-                        Download
-                      </a>
-                    </Button>
-                  )}
-                </div>
-
-                {!item.result.targetAchieved && item.result.explanation && (
-                  <p
-                    title={item.result.explanation}
-                    className="line-clamp-2 max-w-md rounded-2xl border border-amber-200 bg-amber-50/80 px-3 py-1.5 text-[11px] leading-snug text-amber-900 dark:border-[#ffd60a]/30 dark:bg-[#ffd60a]/10 dark:text-[#ffd60a]"
                   >
-                    {item.result.explanation}
-                  </p>
-                )}
+                    <Download className="h-3 w-3" aria-hidden="true" />
+                    Download
+                  </a>
+                </Button>
               </div>
             )}
 
@@ -383,25 +340,6 @@ export function DropZone({
                     Retry
                   </Button>
                 )}
-              </div>
-            )}
-
-            {/* Error state */}
-            {item.status === 'error' && item.errorMessage && (
-              <div
-                role="alert"
-                className="mt-3 flex max-w-md items-start gap-2 rounded-2xl border border-red-200 bg-red-50/80 px-3 py-2 text-left text-[11px] text-red-900 dark:border-[#ff453a]/30 dark:bg-[#ff453a]/10 dark:text-[#ff453a]"
-              >
-                <AlertCircle
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                  aria-hidden="true"
-                />
-                <div className="space-y-0.5">
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-red-700 dark:text-[#ff6961]">
-                    {getCategoryLabel(item.errorCategory)}
-                  </span>
-                  <p className="leading-snug">{item.errorMessage}</p>
-                </div>
               </div>
             )}
           </div>

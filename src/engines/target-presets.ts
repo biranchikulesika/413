@@ -1,5 +1,3 @@
-import type { EngineCategory } from './types'
-
 export type SizeUnit = 'KB' | 'MB'
 
 export const BYTES_PER_KB = 1024
@@ -8,7 +6,6 @@ export const BYTES_PER_MB = 1024 * 1024
 export interface TargetValidation {
   valid: boolean
   error?: string
-  warning?: string
   targetBytes: number
 }
 
@@ -60,12 +57,10 @@ export function suggestDefaultTarget(originalBytes: number): {
 export function validateTargetSize(
   targetBytes: number,
   originalBytes: number,
-  category?: EngineCategory,
 ): TargetValidation {
   if (!Number.isFinite(targetBytes) || targetBytes <= 0) {
     return {
       valid: false,
-      error: 'Enter a target size greater than zero.',
       targetBytes: 0,
     }
   }
@@ -73,7 +68,6 @@ export function validateTargetSize(
   if (targetBytes < 1024) {
     return {
       valid: false,
-      error: 'Target size must be at least 1 KB.',
       targetBytes,
     }
   }
@@ -86,18 +80,8 @@ export function validateTargetSize(
     }
   }
 
-  let warning: string | undefined
-  if (originalBytes > 0) {
-    const ratio = targetBytes / originalBytes
-    if (category === 'pdf' && ratio < 0.15) {
-      warning =
-        'Very aggressive PDF target. Text and vectors will be preserved, so the file may stop above target if images cannot be compressed further.'
-    }
-  }
-
   return {
     valid: true,
-    warning,
     targetBytes,
   }
 }

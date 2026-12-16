@@ -157,12 +157,12 @@ describe('image compression engine (real WASM codecs)', () => {
     expect((await codecs.decodeWebp(webpOut.data)).width).toBeGreaterThan(0)
   })
 
-  it('explains gracefully when target size is below the quality floor', async () => {
+  it('explains gracefully when target size is below the physical format floor', async () => {
     const codecs = await getNodeImageCodecs()
     const raw = makeRichTestImageData(480, 360)
     const jpeg = await codecs.encodeJpeg(raw, 90)
 
-    const impossibleTarget = 1024 // 1 KB is well below quality/resolution floor for 480x360 noisy photo
+    const impossibleTarget = 256 // Below minimum JPEG header + coded data floor
     const result = await compressImage(
       jpeg,
       impossibleTarget,

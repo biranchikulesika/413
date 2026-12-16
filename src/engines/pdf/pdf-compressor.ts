@@ -42,10 +42,41 @@ const IMAGE_PASS_PROFILES: ReadonlyArray<{
   jpegQuality: number
   maxDimension: number
   label: string
+  aggressive?: boolean
 }> = [
   { jpegQuality: 80, maxDimension: 2200, label: 'Balanced image optimization' },
   { jpegQuality: 62, maxDimension: 1600, label: 'Compact image optimization' },
   { jpegQuality: 46, maxDimension: 1200, label: 'Aggressive image optimization' },
+  {
+    jpegQuality: 34,
+    maxDimension: 960,
+    label: 'Deep image optimization',
+    aggressive: true,
+  },
+  {
+    jpegQuality: 24,
+    maxDimension: 720,
+    label: 'Deep image optimization',
+    aggressive: true,
+  },
+  {
+    jpegQuality: 16,
+    maxDimension: 520,
+    label: 'Maximum compression',
+    aggressive: true,
+  },
+  {
+    jpegQuality: 10,
+    maxDimension: 360,
+    label: 'Maximum compression',
+    aggressive: true,
+  },
+  {
+    jpegQuality: 5,
+    maxDimension: 200,
+    label: 'Maximum compression',
+    aggressive: true,
+  },
 ]
 
 export async function compressPdf(
@@ -133,11 +164,16 @@ export async function compressPdf(
 
   if (inspection && inspection.compressibleImageCount > 0) {
     const imageBaseInput = bestBuffer
-    for (let i = 0; i < IMAGE_PASS_PROFILES.length; i++) {
+    const startIndex = effectiveTarget < bestBuffer.byteLength * 0.35 ? 1 : 0
+    for (let i = startIndex; i < IMAGE_PASS_PROFILES.length; i++) {
       const profile = IMAGE_PASS_PROFILES[i]
+      const progressPercent = Math.min(
+        92,
+        36 + Math.round(((i + 1) / IMAGE_PASS_PROFILES.length) * 56),
+      )
       onProgress?.({
         stage: profile.label,
-        percent: 42 + i * 16,
+        percent: progressPercent,
       })
 
       try {
@@ -146,6 +182,7 @@ export async function compressPdf(
           {
             jpegQuality: profile.jpegQuality,
             maxDimension: profile.maxDimension,
+            aggressive: profile.aggressive,
           },
           deps.imageReencoder,
         )
@@ -153,7 +190,7 @@ export async function compressPdf(
         if (imgPass.imagesOptimized > 0) {
           onProgress?.({
             stage: 'Repacking PDF streams',
-            percent: 50 + i * 16,
+            percent: Math.min(95, progressPercent + 3),
           })
           const repacked = await deps.qpdf.optimize(imgPass.pdfBytes)
           if (repacked.data.byteLength < bestBuffer.byteLength) {
@@ -165,8 +202,6 @@ export async function compressPdf(
           if (bestBuffer.byteLength <= effectiveTarget) {
             break
           }
-        } else {
-          break
         }
       } catch {
         // Keep best valid Stage 1 output if an exotic PDF stream fails pdf-lib rewriting
@@ -190,9 +225,6 @@ export async function compressPdf(
     if (!inspection || inspection.compressibleImageCount === 0) {
       explanation =
         'This PDF contains mostly text, embedded fonts, or vector graphics without large raster images. Reaching the target would require rasterizing pages into blurry images and removing selectable text.'
-    } else if (inspection.nonImageOverheadBytes >= targetBytes) {
-      explanation =
-        'Even after optimizing embedded images, the document’s fonts, text streams, and vector content alone exceed the requested target size. Text and document functionality were preserved.'
     } else {
       explanation =
         'Stopped at the minimum acceptable image quality and resolution floor so text, embedded graphics, and document functionality remain readable and intact.'

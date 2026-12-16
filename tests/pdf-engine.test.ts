@@ -11,6 +11,7 @@ import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { describe, expect, it } from 'vitest'
 import { detectFileSignature } from '../src/engines/file-signature'
 import { compressPdf } from '../src/engines/pdf/pdf-compressor'
+import { readPdfPageCount } from '../src/engines/pdf/pdf-page-count'
 import { createBrowserQpdfEngine } from '../src/engines/pdf/qpdf-runner'
 import { CompressionError } from '../src/engines/types'
 import { getNodeImageCodecs } from './node-codecs'
@@ -206,5 +207,35 @@ describe('PDF compression engine (real QPDF WASM + pdf-lib + MozJPEG + PDF.js ve
         },
       }),
     ).rejects.toBeInstanceOf(CompressionError)
+  })
+
+  it('reads PDF page count before compression and returns null on invalid bytes', async () => {
+    const samplePdf = await createPdfWithEmbeddedPhotoAndText()
+    expect(await readPdfPageCount(new Blob([samplePdf]))).toBe(2)
+    expect(await readPdfPageCount(new Blob([new Uint8Array([1, 2, 3])]))).toBeNull()
+  })
+
+  it('escalates image compression aggressively to meet very tight PDF target sizes', async () => {
+    const codecs = await getNodeImageCodecs()
+    const qpdf = createBrowserQpdfEngine(QPDF_WASM_PATH)
+    const samplePdf = await createPdfWithEmbeddedPhotoAndText()
+
+    // Extreme target (~4% of original size) requiring passes deeper than q=46 / 1200px
+    const tightTarget = Math.max(8 * 1024, Math.round(samplePdf.byteLength * 0.04))
+
+    const result = await compressPdf(samplePdf, tightTarget, undefined, {
+      qpdf,
+      imageReencoder: {
+        decodeJpeg: codecs.decodeJpeg,
+        encodeJpeg: codecs.encodeJpeg,
+        resizeImage: codecs.resizeImage,
+      },
+    })
+
+    expect(result.targetAchieved).toBe(true)
+    expect(result.compressedBytes).toBeLessThanOrEqual(tightTarget)
+    const verified = await extractPdfTextWithPdfJs(result.data)
+    expect(verified.pageCount).toBe(2)
+    expect(verified.text).toContain('413 Privacy Verification Document')
   })
 })

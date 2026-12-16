@@ -579,6 +579,18 @@ export function App() {
           aria-hidden="true"
           className={hideMobileHeader ? 'hidden sm:block' : undefined}
         />
+
+        <footer className="pb-4 pt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+          Made by{' '}
+          <a
+            href="https://biranchikulesika.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-zinc-700 underline-offset-4 hover:underline dark:text-zinc-300"
+          >
+            Biranchi Kulesika
+          </a>
+        </footer>
       </main>
 
       {showOfflineOverlay && (

@@ -19,6 +19,7 @@ function walkFiles(dir: string): string[] {
 
 const ALLOWED_STATIC_METADATA_URIS = new Set([
   'https://413.kulesika.in',
+  'https://biranchikulesika.com',
   'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
   'http://ns.adobe.com/xap/1.0/',
   'http://ns.adobe.com/xap/1.0/\\0',

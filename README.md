@@ -1,4 +1,4 @@
-# 413: Make it fit.
+# 413: Make it fit...bcz size matters.
 
 **413** (*Four Thirteen*, named after HTTP `413 Content Too Large`) is a minimal, privacy-first, 100% client-side PDF and image compressor.
 
@@ -37,6 +37,7 @@ Workflow: **Select file → Set target size → Compress → Download.**
 
 - **Zero backend, zero network uploads**: All file reading, magic-byte signature detection, compression, and downloading run inside the browser.
 - **UI-independent engines**: `src/engines/` has zero React dependencies; `image/` and `pdf/` are separate modules.
+- **Session orchestration hook**: `src/hooks/useCompressionSession.ts` isolates worker lifecycle, caching, debounced speculative pre-compression, and file inspection from `src/App.tsx`.
 - **Dedicated Web Worker + lazy WASM loading**: Initial page load downloads ~286 kB JS (no WASM). Each WASM module is loaded on demand inside the Web Worker.
 - **Cancellation & memory cleanup**: Cancelling an active job terminates the Web Worker immediately (`worker.terminate()`), releasing WASM heap memory at once; Emscripten virtual files and `blob:` object URLs are explicitly cleaned up.
 - **Strict Content Security Policy**: Configured in `index.html` with `default-src 'self'`, `script-src 'self' 'wasm-unsafe-eval'`, `connect-src 'self' blob:`, `object-src 'none'`, `form-action 'none'`.

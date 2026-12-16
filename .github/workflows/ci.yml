@@ -18,9 +18,9 @@ jobs:
     name: Lint, Build & Test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.head_ref || github.ref_name }}
+      - name: Checkout (SHA-256)
+        run: |
+          git clone --depth=1 --branch "${{ github.head_ref || github.ref_name }}" "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" .
 
       - uses: actions/setup-node@v4
         with:
